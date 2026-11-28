@@ -35,3 +35,38 @@ services:
                     # running process on the Nov 28 stage one deploy.
                     # Set the value in the dashboard (Environment
                     # tab). Never commit the token to the repo.
+
+  # Hosted MCP endpoint (consolidation, Nov 28, 2026 — tally item 100;
+  # see HOSTED-MCP.md). Serves the same tools as app/mcp_server.py
+  # over streamable-http at /mcp, with a plain GET /health for the
+  # health check. The image ships the same deploy store as the REST
+  # service via the release-asset route (Dockerfile.mcp runs
+  # fetch_store.py). Free plan caveats apply the same way: spin down
+  # after ~15 min idle, cold start on the next request. Creating this
+  # service is the one remaining operator step: apply this blueprint
+  # in the Render dashboard (or create the service manually with
+  # these settings) — there is no Render API key on file to do it
+  # from the shell.
+  - type: web
+    name: filings-mcp
+    runtime: docker
+    dockerfilePath: ./Dockerfile.mcp
+    dockerCommand: python3 app/mcp_server.py --transport streamable-http --host 0.0.0.0
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # PORT is assigned by Render automatically; app/mcp_server.py
+      # reads it for the streamable-http listen port.
+      - key: API_KEYS_JSON
+        sync: false # same real key-store JSON as the REST service,
+                    # set in the dashboard. Static keys validate here;
+                    # self-serve keys issued by the REST service live
+                    # in that service's filesystem and do not carry
+                    # over (see HOSTED-MCP.md).
+      - key: VAULT_KEYS_TOKEN
+        sync: false # alternative to API_KEYS_JSON, same as the REST
+                    # service: when API_KEYS_JSON is unset the server
+                    # fetches its key store from the PRIVATE
+                    # second-desk-vault repo's keys-v1 release at
+                    # startup. Set the same value as the REST service
+                    # (or set API_KEYS_JSON instead). Never commit it.

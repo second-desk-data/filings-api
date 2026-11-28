@@ -140,7 +140,14 @@ import board as BOARD_MOD
 import keyissue as KEYISSUE_MOD
 import changelog as CHANGELOG_MOD
 
-API_PUBLIC_BASE = "https://filings-api.onrender.com"
+API_PUBLIC_BASE = "https://la-new-business-filings-api.onrender.com"
+# Canonical service (consolidation, Nov 28, 2026): the la- service is
+# the one live REST service — 9 states, 5,827,957 records, self-serve
+# keys at POST /v1/keys. The older filings-api.onrender.com service
+# (8 states, no key endpoint) is legacy and no longer pointed at.
+# The hosted MCP endpoint is its OWN service (filings-mcp, see
+# render.yaml and HOSTED-MCP.md), so its public base is separate:
+MCP_PUBLIC_BASE = "https://filings-mcp.onrender.com"
 CONTACT_EMAIL = "seconddesks@proton.me"
 
 PRICE_LOCK_POLICY = (
@@ -753,7 +760,7 @@ class Handler(BaseHTTPRequestHandler):
             "site": "https://seconddesk.onrender.com/",
             "api_base": API_PUBLIC_BASE,
             "openapi": f"{API_PUBLIC_BASE}/openapi.yaml",
-            "mcp_endpoint": f"{API_PUBLIC_BASE}/mcp",
+            "mcp_endpoint": f"{MCP_PUBLIC_BASE}/mcp",
             "catalog_endpoint": f"{API_PUBLIC_BASE}/v1/catalog",
             "contact_email": CONTACT_EMAIL,
             "auth": {

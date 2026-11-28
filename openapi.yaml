@@ -39,8 +39,8 @@ info:
     url: https://deskside.gumroad.com
     email: seconddesks@proton.me
 servers:
-  - url: https://filings-api.onrender.com
-    description: Production
+  - url: https://la-new-business-filings-api.onrender.com
+    description: Production (canonical service)
 tags:
   - name: filings
     description: Search and look up business filings

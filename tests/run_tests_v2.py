@@ -271,7 +271,7 @@ def main():
                   "install pyyaml to run this check")
         if spec is not None:
             check("openapi: production server URL",
-                  spec["servers"][0]["url"] == "https://filings-api.onrender.com")
+                  spec["servers"][0]["url"] == "https://la-new-business-filings-api.onrender.com")
             check("openapi: X-API-Key security scheme",
                   spec["components"]["securitySchemes"]["ApiKeyAuth"]["name"]
                   == "X-API-Key")

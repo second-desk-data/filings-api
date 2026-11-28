@@ -1,0 +1,59 @@
+# New Business Filings API — hosted MCP server image (Render service
+# filings-mcp, see render.yaml + HOSTED-MCP.md). Also used by Glama
+# over stdio.
+#
+# This is the MCP surface (app/mcp_server.py), NOT the REST API. The
+# REST API keeps its own Dockerfile at the repo root.
+#
+# Store route: same as the REST image — the dataset never lives in
+# git. fetch_store.py downloads the compressed deploy store as 256 MB
+# GitHub release parts during the build, verifies every part and the
+# assembled file against store-manifest.json, and leaves
+# data/filings.db in place; any mismatch aborts the build.
+#
+# Run (stdio — what local MCP clients and marketplace scanners use):
+#     docker run -i --rm -e FILINGS_API_KEY=<key> filings-mcp
+# Run (streamable-http, tools at /mcp, health at /health):
+#     docker run -p 8792:8792 filings-mcp \
+#         python3 app/mcp_server.py --transport streamable-http \
+#         --host 0.0.0.0
+# (the listen port defaults to the PORT env var, which Render assigns)
+#
+# Auth: every tool call needs an API key, enforced by the same
+# KeyStore as the REST API. Keys come from API_KEYS_JSON or the
+# private vault store via VAULT_KEYS_TOKEN — with neither set, or a
+# failed vault fetch, the server refuses to start (no demo fallback).
+# stdio reads FILINGS_API_KEY from the environment; streamable-http
+# reads the X-API-Key header per request (FILINGS_API_KEY fallback).
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# MCP SDK only — the REST server itself is Python-stdlib-only.
+# (mcp>=1.2,<2: in mcp 2.x FastMCP was renamed; this codebase
+# targets the v1 FastMCP API in mcp.server.fastmcp.)
+COPY requirements-mcp.txt ./requirements-mcp.txt
+RUN pip install --no-cache-dir -r requirements-mcp.txt
+
+# App code (mcp_server.py, server.py data layer, and the sibling
+# modules server.py imports) + the canonical industry/need
+# classifier (packs/classify.py, loaded by path) + demo key file
+# (parity with the REST image; real keys come from API_KEYS_JSON or
+# the vault, and boot fails closed without one of them).
+COPY app/ ./app/
+COPY packs/classify.py ./packs/
+COPY api_keys.json ./api_keys.json
+
+# Compressed SQLite store via the release-asset route, assembled to
+# the path the server reads (FILINGS_DB env var, else data/filings.db
+# beside the repo root).
+COPY fetch_store.py store-manifest.json ./
+RUN python3 fetch_store.py
+
+ENV PYTHONUNBUFFERED=1
+
+# No EXPOSE / HEALTHCHECK: stdio speaks JSON-RPC on stdin/stdout and
+# has no HTTP port; the hosted service health-checks /health over
+# HTTP via render.yaml's healthCheckPath instead.
+
+CMD ["python3", "app/mcp_server.py"]

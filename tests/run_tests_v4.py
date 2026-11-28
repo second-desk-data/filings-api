@@ -150,7 +150,8 @@ def main():
               card.get("name") == "Second Desk"
               and card.get("contact_email") == "seconddesks@proton.me")
         check("agent.json: api/openapi/mcp/catalog endpoints",
-              card.get("api_base") == "https://filings-api.onrender.com"
+              card.get("api_base") == "https://la-new-business-filings-api.onrender.com"
+              and card.get("mcp_endpoint") == "https://filings-mcp.onrender.com/mcp"
               and card.get("openapi", "").endswith("/openapi.yaml")
               and card.get("mcp_endpoint", "").endswith("/mcp")
               and card.get("catalog_endpoint", "").endswith("/v1/catalog"))

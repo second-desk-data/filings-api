@@ -33,12 +33,24 @@ with neither variable set, or if the vault fetch fails, the server
 refuses to start — there is no fallback to the bundled
 api_keys.json demo keys.
 
+Self-serve keys issued by POST /v1/keys on the REST service are
+accepted too, resolved against the same issued-keys store the REST
+server writes (ISSUED_KEYS_PATH env var, else data/issued_keys.json
+beside the repo root): on a single host the two surfaces share that
+file; a separately hosted MCP service has its own ephemeral
+filesystem, so there the static API_KEYS_JSON / vault keys are the
+ones that validate (see HOSTED-MCP.md).
+
 Data store: FILINGS_DB env var, else data/filings.db beside the repo
 root (build it with build_db.py), exactly like the REST server.
 
 Run:
     python3 app/mcp_server.py                          # stdio (default)
     python3 app/mcp_server.py --transport streamable-http --port 8792
+Hosted (Render, see render.yaml + HOSTED-MCP.md): the streamable-http
+port defaults to the PORT environment variable when one is set, and
+the HTTP transport serves a plain GET /health for the host's health
+checks alongside the MCP endpoint at /mcp.
 
 The stdio transport is what local MCP clients and marketplace
 scanners launch; streamable-http serves the tools at /mcp on the
@@ -59,6 +71,7 @@ sys.path.insert(0, str(APP_DIR))
 from mcp.server.fastmcp import Context, FastMCP  # noqa: E402
 
 import classify as CLASSIFY  # noqa: E402 — shared slug/label tables
+import keyissue as KEYISSUE  # noqa: E402 — self-serve issued-key store
 import server as API  # noqa: E402 — the REST server's data layer
 
 # ---------------------------------------------------------------------------
@@ -111,11 +124,15 @@ else:
           "store.", file=sys.stderr)
     raise SystemExit(1)
 
+ISSUED = KEYISSUE.IssuedKeyStore(
+    Path(os.environ.get("ISSUED_KEYS_PATH")
+         or (ROOT / "data" / "issued_keys.json")))
+
 mcp = FastMCP(
     "New Business Filings API",
     instructions=(
         "Search new-business filings from state Secretaries of State "
-        "(8 states, 5.7M+ records), cleaned and tagged by region "
+        "(9 states, 5.8M+ records), cleaned and tagged by region "
         "(parish/county), industry category, and likely-need segment. "
         "Every call is scoped and quota-limited by the caller's API "
         "key, exactly like the REST API."),
@@ -153,6 +170,13 @@ def _auth(ctx):
                       "header (streamable-http).",
         }
     ok, info = KEYS.check(key)
+    if not ok and info.get("error") == "invalid_or_missing_api_key":
+        # Same fallback as the REST server's authed(): a self-serve
+        # key issued by POST /v1/keys is a full free-tier citizen here
+        # too. Only its hash is ever compared or used as quota id.
+        entry = ISSUED.lookup(key)
+        if entry is not None:
+            ok, info = KEYS.check_dynamic(ISSUED.usage_id(key), entry)
     if not ok:
         return None, info
     return info, None
@@ -461,12 +485,30 @@ def list_categories(ctx: Context, state: Optional[str] = None) -> dict:
     return body
 
 
+try:
+    from starlette.responses import JSONResponse
+
+    @mcp.custom_route("/health", methods=["GET"])
+    async def _health(request):  # hosted health check (HTTP transport)
+        return JSONResponse({
+            "status": "ok", "service": "filings-mcp",
+            "records": STORE.total, "states": STORE.states,
+            "records_by_state": dict(STORE.records_by_state)})
+except Exception:  # older SDK without custom_route: hosted check
+    pass               # falls back to /mcp; stdio is unaffected
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--transport", choices=["stdio", "streamable-http"],
                     default="stdio")
-    ap.add_argument("--port", type=int, default=8792,
-                    help="streamable-http listen port")
+    try:
+        default_port = int(os.environ.get("PORT", "8792"))
+    except ValueError:
+        default_port = 8792
+    ap.add_argument("--port", type=int, default=default_port,
+                    help="streamable-http listen port "
+                         "(default: PORT env var, else 8792)")
     ap.add_argument("--host", default="127.0.0.1",
                     help="streamable-http bind address")
     args = ap.parse_args()
