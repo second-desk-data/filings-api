@@ -2,20 +2,25 @@
 
 Every new business filed with the state, as a clean JSON API — searchable
 by **state**, region (parish/county), city, name, entity type, **industry
-category**, **likely-need segment**, and **filing age**. Louisiana is live
-today; the data model is multi-state (see "Adding a state" below).
+category**, **likely-need segment**, and **filing age**. Eight states are
+live today — CO, CT, FL, IA, LA, NY, OR, PA — with 5,724,302 filings
+between them, and the data model keeps growing (see "Adding a state"
+below).
 
-The Louisiana Secretary of State publishes new filings once a week as raw
-text newsletters: thousands of lines, no structure, no search, no parish
-field. This API does the unglamorous work once — fetch, parse, clean,
-region-tag, classify — and serves the result as a subscription REST API
-for people who need new-business data in their own systems: lead
-generators, lenders, insurers, franchisors, local marketers, and
-researchers.
+State registries publish new filings as raw weekly files and bulk
+downloads: thousands of lines, no structure, no search, no region field.
+(Louisiana, where this started, still publishes its filings as a plain
+text newsletter.) This API does the unglamorous work once — fetch,
+parse, clean, region-tag, classify — and serves the result as a
+subscription REST API for people who need new-business data in their own
+systems: lead generators, lenders, insurers, franchisors, local
+marketers, and researchers.
 
-- **Coverage:** 126,710 Louisiana filings from 2024-11-24 → 2026-11-21
-  (two full years, backfilled from 104 consecutive weekly files), 63 of
-  64 parishes, refreshed weekly from the source (see `data/SOURCES.md`).
+- **Coverage:** 5,724,302 filings across 8 states — PA 2,386,129 ·
+  CT 1,310,099 · NY 750,671 · CO 536,338 · IA 351,617 · OR 203,815 ·
+  LA 126,710 · FL 58,923. Louisiana carries two full years (2024-11-24 →
+  2026-11-21, backfilled from 104 consecutive weekly files), 63 of 64
+  parishes. Refreshed from the sources (see `data/SOURCES.md`).
 - **Stack:** Python 3 standard library only. No dependencies, nothing to pip.
 - **Auth:** API key in the `X-API-Key` header, with per-tier daily quotas
   and per-key **scope** (all data / one state / one city — see "Scope").
@@ -59,11 +64,11 @@ Dataset status and freshness.
 {
   "status": "ok",
   "dataset": "Louisiana New Business Filings (Secretary of State NewCorp newsletters)",
-  "records": 126710,
-  "states": ["LA"],
-  "records_by_state": {"LA": 126710},
+  "records": 5724302,
+  "states": ["CO", "CT", "FL", "IA", "LA", "NY", "OR", "PA"],
+  "records_by_state": {"LA": 126710, "CO": 536338, "CT": 1310099, "FL": 58923, "IA": 351617, "NY": 750671, "OR": 203815, "PA": 2386129},
   "data_generated_at": "2026-11-26",
-  "filing_date_range": ["2024-11-24", "2026-11-21"],
+  "filing_date_range": ["1753-01-01", "2027-02-15"],
   "classifier": "packs/classify.py (via app/classify.py adapter)"
 }
 ```
@@ -327,10 +332,10 @@ LAUNCH-STATUS.md     launch checklist — what's done, what remains, whose step
 
 ## Honest limitations
 
-- History currently loaded: two years (126,710 filings, Nov 2024 → Nov
-  2026). The published archive goes back further — the backfill stopped at
-  its 104-week cap, not at the archive's start. The weekly refresh must
-  keep running to stay current.
+- History loaded varies by state. Louisiana carries two years (126,710
+  filings, Nov 2024 → Nov 2026); the published archive goes back further —
+  the backfill stopped at its 104-week cap, not at the archive's start.
+  The weekly refresh must keep running to stay current.
 - Parish and entity type are derived fields — documented, not hidden
   (`data/SOURCES.md`). 87.4% of records carry a parish; Cameron Parish is
   the only one of the 64 with no mappable filings in the window.
@@ -338,9 +343,11 @@ LAUNCH-STATUS.md     launch checklist — what's done, what remains, whose step
   honestly land in Other / Unclassified (generic names say nothing about
   industry). Need segments are likely-need inferences from business type.
   Both are labelled as such in `/v1/categories` and on every pack.
-- Only Louisiana data is loaded today. The multi-state model, `state=`
-  filtering, `/v1/regions`, and scope are built and tested; per-state
-  files land in `data/states/` as the expansion adapters finish.
-- The state's official Commercial API subscription ($500/yr) is the
-  sanctioned channel for full-population/real-time data and the checkpoint
-  to review before scaling this beyond the published weekly newsletters.
+- Eight states are loaded today (CO, CT, FL, IA, LA, NY, OR, PA;
+  5,724,302 records). A ninth state (AK, 103,655 records) is live on the
+  companion filings service. More states land in `data/states/` as the
+  expansion adapters finish.
+- For Louisiana, the state's official Commercial API subscription
+  ($500/yr) is the sanctioned channel for full-population/real-time data
+  and the checkpoint to review before scaling the Louisiana side beyond
+  the published weekly newsletters.
