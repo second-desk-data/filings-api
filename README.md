@@ -351,3 +351,8 @@ LAUNCH-STATUS.md     launch checklist — what's done, what remains, whose step
   ($500/yr) is the sanctioned channel for full-population/real-time data
   and the checkpoint to review before scaling the Louisiana side beyond
   the published weekly newsletters.
+
+
+## Pricing (Ladder B)
+
+Pricing (Ladder B): Free tier 50 requests per day. City Heavy $129 per month, 5,000 requests per month included, overage $0.025 per request. Full State Heavy $349 per month, 20,000 requests per month included, overage $0.020 per request. National Pro $899 per month, 60,000 requests per month included, overage $0.012 per request. Enterprise from $12,000 per year, sold directly, with custom volume, bulk delivery, multi key, and invoice billing. Annual billing costs ten months. Founding subscribers from the first year keep their locked rate for life while their plan stays active; these prices apply to new buyers and new keys only.
