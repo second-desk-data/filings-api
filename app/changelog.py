@@ -4,6 +4,31 @@ Keep entries factual: what shipped, in the release that shipped it."""
 
 ENTRIES = [
     {
+        "version": "3.1.0",
+        "date": "2026-11-29",
+        "title": "Ladder B pricing published",
+        "changes": [
+            "Plan prices changed for new buyers and new keys only: "
+            "City Heavy $129/mo (5,000 requests included per month, "
+            "overage $0.025 per request), Full State Heavy $349/mo "
+            "(20,000 included per month, overage $0.020 per request), "
+            "National Pro $899/mo (60,000 included per month, all "
+            "states served, overage $0.012 per request), Enterprise "
+            "from $12,000/yr sales led. Annual billing costs 10 "
+            "months. The free tier is unchanged at 50 requests/day.",
+            "Paid plan quotas are now enforced per calendar month "
+            "(UTC) instead of per day; a key over its monthly "
+            "allowance answers 429 monthly_quota_exceeded, and "
+            "responses carry X-RateLimit-Monthly-Limit and "
+            "X-RateLimit-Monthly-Remaining headers.",
+            "No current subscriber's price changes: first-year "
+            "subscribers on City Heavy $29 or Full State Heavy $59 "
+            "keep that rate for life while their plan stays "
+            "continuously active, and the founding offer stays "
+            "honored.",
+        ],
+    },
+    {
         "version": "3.0.0",
         "date": "2026-11-27",
         "title": "Agent commerce layer",

@@ -163,21 +163,38 @@ PRICE_LOCK_POLICY = (
 PLANS = [
     {"name": "Free", "price_usd_monthly": 0, "daily_requests": 50,
      "scope": "all data"},
-    {"name": "City Heavy", "price_usd_monthly": 29,
-     "daily_requests": 5000, "scope": "one city, bound to the key",
-     "price_lock": "first-year subscribers lock $29 for life while "
-                   "the plan stays continuously active"},
-    {"name": "Full State Heavy", "price_usd_monthly": 59,
-     "daily_requests": 10000, "scope": "one state, bound to the key",
-     "price_lock": "first-year subscribers lock $59 for life while "
-                   "the plan stays continuously active"},
+    {"name": "City Heavy", "price_usd_monthly": 129,
+     "price_usd_annual": 1290, "monthly_requests": 5000,
+     "overage_usd_per_request": 0.025,
+     "scope": "one city, bound to the key",
+     "price_lock": "first-year subscribers who joined at $29 keep "
+                   "that rate for life while the plan stays "
+                   "continuously active; Ladder B applies to new "
+                   "buyers and new keys only"},
+    {"name": "Full State Heavy", "price_usd_monthly": 349,
+     "price_usd_annual": 3490, "monthly_requests": 20000,
+     "overage_usd_per_request": 0.020,
+     "scope": "one state, bound to the key",
+     "price_lock": "first-year subscribers who joined at $59 keep "
+                   "that rate for life while the plan stays "
+                   "continuously active; Ladder B applies to new "
+                   "buyers and new keys only"},
+    {"name": "National Pro", "price_usd_monthly": 899,
+     "price_usd_annual": 8990, "monthly_requests": 60000,
+     "overage_usd_per_request": 0.012,
+     "scope": "all states served"},
+    {"name": "Enterprise", "price": "from $12,000 per year, sales led",
+     "scope": "annual contract, custom volume, bulk delivery, "
+              "multi key, named support, invoice billing"},
     {"name": "Employer", "price_usd_monthly": 20,
      "scope": "work board: post jobs and search resumes at scale "
               "(reading the board stays free on any key)",
      "price_lock": "first-year subscribers lock $20 for life while "
                    "the plan stays continuously active"},
-    {"name": "Overage", "price": "$0.005 per request beyond the "
-     "plan's daily quota, on paid plans"},
+    {"name": "Overage", "price": "$0.025 per request on City Heavy, "
+     "$0.020 per request on Full State Heavy, $0.012 per request "
+     "on National Pro, beyond the plan's included monthly "
+     "requests, on paid plans"},
 ]
 
 # ---------------------------------------------------------------------------
@@ -251,7 +268,8 @@ class Store:
 
 
 class KeyStore:
-    """API keys with per-tier daily quotas and per-key scope. In-memory usage."""
+    """API keys with per-tier quotas (daily for the free tier,
+    monthly for Ladder B paid tiers) and per-key scope. In-memory usage."""
 
     def __init__(self, keys_path=None, cfg=None):
         if cfg is None:
@@ -309,18 +327,42 @@ class KeyStore:
         return self._gate(usage_id, entry)
 
     def _consume(self, usage_id, entry):
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        """Quota gate. An entry may carry a daily_limit (the free
+        tier: 50/day) and/or a monthly_limit (Ladder B paid tiers:
+        included requests per calendar month, UTC). Both limits are
+        checked before either is consumed, so a refused request
+        never burns quota. Entries carrying neither keep the
+        historical default daily cap of 100."""
+        now = datetime.now(timezone.utc)
+        today = now.strftime("%Y-%m-%d")
+        month = now.strftime("%Y-%m")
+        daily_limit = entry.get("daily_limit")
+        monthly_limit = entry.get("monthly_limit")
+        if daily_limit is None and monthly_limit is None:
+            daily_limit = 100
         with self.lock:
-            used = self.usage[(usage_id, today)]
-            limit = entry.get("daily_limit", 100)
-            if used >= limit:
+            used = self.usage[(usage_id, today)] if daily_limit is not None else 0
+            mused = self.usage[(usage_id, "m:" + month)] if monthly_limit is not None else 0
+            if daily_limit is not None and used >= daily_limit:
                 return False, {"error": "daily_quota_exceeded", "tier": entry["tier"],
-                               "daily_limit": limit,
+                               "daily_limit": daily_limit,
                                "detail": "Upgrade your plan for a higher daily quota."}
-            self.usage[(usage_id, today)] = used + 1
-            return True, {"tier": entry["tier"], "daily_limit": limit,
-                          "daily_used": used + 1, "daily_remaining": limit - used - 1,
-                          "scope": self.scope_of(entry)}
+            if monthly_limit is not None and mused >= monthly_limit:
+                return False, {"error": "monthly_quota_exceeded", "tier": entry["tier"],
+                               "monthly_limit": monthly_limit,
+                               "detail": "This plan includes a set number of requests "
+                                         "per month. Upgrade your plan for a higher "
+                                         "monthly allowance."}
+            info = {"tier": entry["tier"], "scope": self.scope_of(entry)}
+            if daily_limit is not None:
+                self.usage[(usage_id, today)] = used + 1
+                info.update({"daily_limit": daily_limit, "daily_used": used + 1,
+                             "daily_remaining": daily_limit - used - 1})
+            if monthly_limit is not None:
+                self.usage[(usage_id, "m:" + month)] = mused + 1
+                info.update({"monthly_limit": monthly_limit, "monthly_used": mused + 1,
+                             "monthly_remaining": monthly_limit - mused - 1})
+            return True, info
 
 
 STORE = None
@@ -554,6 +596,7 @@ class Handler(BaseHTTPRequestHandler):
                 ok, info = KEYS.check_dynamic(ISSUED.usage_id(raw), entry)
         if not ok:
             status = {"daily_quota_exceeded": 429,
+                      "monthly_quota_exceeded": 429,
                       "plan_past_due": 402}.get(info.get("error"), 401)
             self.send_json(status, info)
             return None
@@ -571,11 +614,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.client_address[0] if self.client_address else "unknown"
 
     def quota_headers(self, info):
-        return {
-            "X-RateLimit-Limit": str(info["daily_limit"]),
-            "X-RateLimit-Remaining": str(info["daily_remaining"]),
-            "X-Plan-Tier": info["tier"],
-        }
+        headers = {"X-Plan-Tier": info["tier"]}
+        if "daily_limit" in info:
+            headers["X-RateLimit-Limit"] = str(info["daily_limit"])
+            headers["X-RateLimit-Remaining"] = str(info["daily_remaining"])
+        if "monthly_limit" in info:
+            headers["X-RateLimit-Monthly-Limit"] = str(info["monthly_limit"])
+            headers["X-RateLimit-Monthly-Remaining"] = str(info["monthly_remaining"])
+            if "X-RateLimit-Limit" not in headers:
+                headers["X-RateLimit-Limit"] = str(info["monthly_limit"])
+                headers["X-RateLimit-Remaining"] = str(info["monthly_remaining"])
+        return headers
 
     # -- routes ---------------------------------------------------------------
     def do_GET(self):
