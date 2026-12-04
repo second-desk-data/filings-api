@@ -3,4 +3,4 @@
 # use anything here. Pinned below 2.0: in mcp 2.x FastMCP was renamed
 # (mcp.server.mcpserver.MCPServer); this codebase targets the v1
 # FastMCP API (mcp.server.fastmcp).
-mcp>=1.2,<2
+mcp>=2.3.0,<3
