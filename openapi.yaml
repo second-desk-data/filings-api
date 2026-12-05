@@ -1,125 +1,174 @@
 openapi: 3.0.3
 info:
-  title: New Business Filings API
+  title: Second Desk New Business Filings API
   version: 0.4.0
   description: |
-    Every new business filed with the state, as a clean JSON API —
-    searchable by state, region (parish/county), city, name, entity
-    type, industry category, likely-need segment, and filing age.
+    New business filings published by state Secretaries of State, cleaned
+    and tagged by region (parish in Louisiana, county elsewhere), industry,
+    and likely need. Coverage at the time of writing: 5,827,957 records
+    across 9 states (AK, CO, CT, FL, IA, LA, NY, OR, PA). Live coverage is
+    always reported by GET /health.
 
-    Secretaries of State publish new business filings as raw,
-    unstructured bulk files and weekly text dumps. This API ingests
-    each covered state's published filings, cleans them, and tags
-    every record with its region (Louisiana parish, county elsewhere),
-    an industry category inferred from the business name, likely-need
-    segments (needs a website, needs bookkeeping, likely hiring CDL
-    drivers, and more), and `agent_is_commercial` — a flag for filings
-    whose registered agent is a commercial formation mill.
-    Connecticut records additionally carry the filer's own published
-    business email (`email_as_filed`) and the NAICS code the filer
-    reported (`naics_code` / `naics_title`).
+    Authentication: every /v1 data, catalog, and work board route takes an
+    API key in the X-API-Key header. A free key (50 requests per day, all
+    data) is issued instantly by POST /v1/keys with an email address; the
+    key is shown once and stored hashed. Paid plans raise the limits and
+    can bind a key to one city or one state. Paid plan keys are issued by
+    email: seconddesks@proton.me.
 
-    Coverage: 5,724,302 filings across 8 states — Pennsylvania
-    2,386,129 · Connecticut 1,310,099 · New York 750,671 · Colorado
-    536,338 · Iowa 351,617 · Oregon 203,815 · Louisiana 126,710 ·
-    Florida 58,923.
+    Quota: every authenticated response carries X-RateLimit-Limit,
+    X-RateLimit-Remaining, and X-Plan-Tier headers. A search that matches
+    nothing returns count 0 with an empty results list; it is a normal 200
+    response, and empty results are never charged on paid plans.
 
-    Auth: API key in the `X-API-Key` header, with per-tier daily
-    quotas and per-key scope (all data / one state / one city). Scope
-    is enforced on every endpoint: out-of-scope records are excluded
-    from results and counts, and single-record lookups outside the
-    scope answer 404.
-
-    Data honesty: industry is inferred from the business name (state
-    filings carry no industry code) and need segments are likely-need
-    marketing segments inferred from business type — both documented
-    as such, never presented as verified needs.
+    Honesty notes: the industry category is inferred from the business
+    name, because state filings carry no industry code. The likely need
+    segments are inferred marketing segments, never verified needs.
   contact:
     name: Second Desk
-    url: https://deskside.gumroad.com
     email: seconddesks@proton.me
+    url: https://seconddesk.onrender.com
 servers:
-  - url: https://la-new-business-filings-api.onrender.com
-    description: Production (canonical service)
+  - url: https://second-desk-filings-api.seconddesks.workers.dev
+    description: Live API (Cloudflare Workers)
 tags:
+  - name: public
+    description: No key required.
   - name: filings
-    description: Search and look up business filings
-  - name: coverage
-    description: Coverage and classification counts
-  - name: system
-    description: Health and service metadata
-  - name: webhooks
-    description: Marketplace delivery callbacks (signature-authenticated)
+    description: Search and lookup of business filings (key required).
   - name: catalog
-    description: The sellable catalog — every data family and pack, with counts and prices
+    description: The sellable data catalog (key required).
   - name: board
-    description: Work board — roles posted by employers, resumes listed by the candidates themselves
+    description: The work board, jobs and resumes (key required).
   - name: keys
-    description: Self-serve API key issuance
-  - name: discovery
-    description: Agent discovery and release history
+    description: Key issuance.
 security:
   - ApiKeyAuth: []
 paths:
   /:
     get:
-      tags: [system]
-      summary: Service index
-      description: Public. Lists the API's endpoints and version.
-      security: []
+      tags: [public]
+      summary: API index
+      description: Service name, version, description, and the full endpoint list.
       operationId: getIndex
+      security: []
       responses:
         '200':
-          description: Service name, version, description, and the endpoint map.
+          description: The index document.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  name:
-                    type: string
-                  version:
-                    type: string
-                  description:
-                    type: string
-                  docs:
-                    type: string
-                  openapi:
-                    type: string
-                  endpoints:
-                    type: object
-                    additionalProperties:
-                      type: string
+                $ref: '#/components/schemas/IndexDocument'
   /health:
     get:
-      tags: [system]
-      summary: Health + dataset stats
-      description: Public. Dataset status, totals, per-state counts, and freshness.
-      security: []
+      tags: [public]
+      summary: Health and dataset statistics
       operationId: getHealth
+      security: []
       responses:
         '200':
-          description: Dataset health.
+          description: Dataset coverage and record counts.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
   /openapi.yaml:
     get:
-      tags: [system]
-      summary: This OpenAPI spec
-      description: Public. The OpenAPI 3 description of this API, served by the API itself.
+      tags: [public]
+      summary: This OpenAPI spec, served by the API itself
+      operationId: getOpenApi
       security: []
-      operationId: getOpenApiSpec
       responses:
         '200':
-          description: The OpenAPI document (YAML).
+          description: The OpenAPI 3 document for this API.
           content:
             application/yaml:
               schema:
                 type: string
-        '404':
+  /.well-known/agent.json:
+    get:
+      tags: [public]
+      summary: Agent discovery document
+      description: What is sold, the plans, and how to buy, in one document.
+      operationId: getAgentCard
+      security: []
+      responses:
+        '200':
+          description: The agent discovery document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentCard'
+  /agent.json:
+    get:
+      tags: [public]
+      summary: Agent discovery document (short path)
+      description: The same document as /.well-known/agent.json.
+      operationId: getAgentCardShort
+      security: []
+      responses:
+        '200':
+          description: The agent discovery document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentCard'
+  /changelog:
+    get:
+      tags: [public]
+      summary: Release history
+      operationId: getChangelog
+      security: []
+      responses:
+        '200':
+          description: Release history, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Changelog'
+  /v1/keys:
+    post:
+      tags: [keys]
+      summary: Get a free API key
+      description: |
+        Send a JSON body with one field, email. A free tier key comes back
+        in the same response (201). The key is shown once and stored
+        hashed, so it cannot be shown again. One active free key per
+        email. Rate limited to 5 attempts per hour per email and 10 per
+        hour per IP; a rate limited response is 429 with a Retry-After
+        header. If the email already has an active key, the answer is 409.
+      operationId: issueFreeKey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyRequest'
+            example:
+              email: you@example.com
+      responses:
+        '201':
+          description: The new free key, shown once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyIssued'
+        '400':
           $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          description: Rate limited. A Retry-After header gives the wait in seconds.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /v1/businesses:
     get:
       tags: [filings]
@@ -127,36 +176,36 @@ paths:
       description: |
         Search business filings. All parameters are optional and all
         filters compose. Results are ordered by filing date, newest
-        first. The response carries a `scope` object describing the
-        key's bound scope, and a `scope_note` when the request
-        explicitly asked outside that scope.
+        first. The response carries a scope object describing the key's
+        bound scope, and a scope_note when the request explicitly asked
+        outside that scope. A search that matches nothing returns 200
+        with count 0 and an empty results list.
       operationId: searchBusinesses
       parameters:
         - name: q
           in: query
-          description: Substring match on business name (case-insensitive).
+          description: Substring match on business name, case insensitive.
           schema:
             type: string
           example: transport
         - name: state
           in: query
-          description: Filing state (the state whose filings these are — the record's `filing_state`).
+          description: Filing state, the state whose filings these are.
           schema:
             type: string
-            enum: [CO, CT, FL, IA, LA, NY, OR, PA]
+            enum: [AK, CO, CT, FL, IA, LA, NY, OR, PA]
           example: LA
         - name: parish
           in: query
-          description: Louisiana parish (exact, case-insensitive).
+          description: Louisiana parish, exact match, case insensitive.
           schema:
             type: string
           example: Evangeline
         - name: county
           in: query
-          description: County for non-LA states (exact, case-insensitive).
+          description: County for states other than Louisiana, exact match, case insensitive.
           schema:
             type: string
-          example: Travis
         - name: region
           in: query
           description: Parish or county, whichever the record's state uses.
@@ -165,27 +214,26 @@ paths:
           example: Evangeline
         - name: city
           in: query
-          description: Mailing city (exact, case-insensitive).
+          description: Mailing city, exact match, case insensitive.
           schema:
             type: string
           example: Ville Platte
         - name: type
           in: query
-          description: Entity type.
+          description: Entity type as recorded on the filing record, matched case insensitively.
           schema:
             type: string
-            enum: [LLC, Corporation, Nonprofit Corporation, Foreign Entity, Other]
           example: LLC
         - name: origin
           in: query
-          description: Domestic (new in-state entity) or foreign (out-of-state entity qualifying in-state).
+          description: Domestic (entity formed in the filing state) or foreign (formed elsewhere, qualified in the filing state).
           schema:
             type: string
             enum: [domestic, foreign]
           example: domestic
         - name: category
           in: query
-          description: Industry slug from /v1/categories (inferred from the business name).
+          description: Industry slug from GET /v1/categories, inferred from the business name. An unknown slug is a 400 bad_category error that lists the valid slugs.
           schema:
             type: string
             enum:
@@ -209,7 +257,7 @@ paths:
           example: trucking-and-transport
         - name: need
           in: query
-          description: Likely-need segment slug from /v1/categories.
+          description: Likely need segment slug from GET /v1/categories. An unknown slug is a 400 bad_need error that lists the valid slugs.
           schema:
             type: string
             enum:
@@ -221,38 +269,36 @@ paths:
               - needs-pos-system
               - needs-hiring-help
               - likely-hiring-cdl-drivers
-          example: likely-hiring-cdl-drivers
+          example: needs-website
         - name: age_days
           in: query
-          description: Filed within the last N days of the dataset's newest filing (age < N; the anchor is per-state when one state is in play).
+          description: Filed within the last N days of the dataset's newest filing. The response then carries age_reference_date, the dataset date the window is anchored to.
           schema:
             type: integer
             minimum: 1
           example: 90
         - name: year
           in: query
-          description: Calendar year of filing (YYYY).
+          description: Calendar year of filing, YYYY.
           schema:
             type: string
             pattern: '^\d{4}$'
           example: '2025'
         - name: from
           in: query
-          description: Filing-date range start (YYYY-MM-DD).
+          description: Filing date range start, YYYY-MM-DD.
           schema:
             type: string
             format: date
-          example: '2026-11-20'
         - name: to
           in: query
-          description: Filing-date range end (YYYY-MM-DD).
+          description: Filing date range end, YYYY-MM-DD.
           schema:
             type: string
             format: date
-          example: '2026-11-21'
         - name: limit
           in: query
-          description: Page size, 1–100.
+          description: Page size, 1 to 100.
           schema:
             type: integer
             minimum: 1
@@ -267,7 +313,7 @@ paths:
             default: 0
       responses:
         '200':
-          description: Matching filings (one page) plus the total count.
+          description: Matching filings, one page, plus the total count.
           headers:
             X-RateLimit-Limit:
               $ref: '#/components/headers/XRateLimitLimit'
@@ -283,6 +329,8 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
+        '402':
+          $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
   /v1/businesses/{charter_number}:
@@ -290,25 +338,26 @@ paths:
       tags: [filings]
       summary: Look up one filing by charter number
       description: |
-        Returns the single record for a state charter/entity number,
-        or 404. Pass `state` when a charter number exists in more than
-        one state (otherwise 400 `ambiguous_charter`). Records outside
-        the key's scope answer 404, exactly like nonexistent ones.
-      operationId: getBusiness
+        Returns the single filing record for a charter number. Charter
+        numbers are only unique inside a state: if the same number exists
+        in more than one state inside the key's scope, the answer is 400
+        ambiguous_charter and names the states, and passing state picks
+        one. No match is 404 not_found.
+      operationId: getBusinessByCharter
       parameters:
         - name: charter_number
           in: path
           required: true
-          description: The state's charter/entity number — the record's stable ID.
+          description: The state's charter number for the filing.
           schema:
             type: string
-          example: 47303845K
+            pattern: '^[A-Za-z0-9]+$'
         - name: state
           in: query
-          description: Filing state, to disambiguate a charter number that exists in several states.
+          description: Filing state, to resolve a charter number that exists in more than one state.
           schema:
             type: string
-            enum: [CO, CT, FL, IA, LA, NY, OR, PA]
+            enum: [AK, CO, CT, FL, IA, LA, NY, OR, PA]
       responses:
         '200':
           description: The filing record.
@@ -327,29 +376,32 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
+        '402':
+          $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
   /v1/regions:
     get:
-      tags: [coverage]
+      tags: [filings]
       summary: Coverage by region
       description: |
-        Filing counts by region — parishes for Louisiana, counties for
-        other states. Optional `state` narrows to one state. Counts
-        always respect the key's scope.
-      operationId: listRegions
+        Filing counts by region for each state in the key's scope.
+        Regions are parishes in Louisiana and counties in the other
+        states; region_type says which. Pass state to limit the answer
+        to one state.
+      operationId: getRegions
       parameters:
         - name: state
           in: query
-          description: Narrow to one filing state.
+          description: Limit the answer to one filing state.
           schema:
             type: string
-            enum: [CO, CT, FL, IA, LA, NY, OR, PA]
+            enum: [AK, CO, CT, FL, IA, LA, NY, OR, PA]
       responses:
         '200':
-          description: Per-state region coverage.
+          description: Region coverage by state.
           headers:
             X-RateLimit-Limit:
               $ref: '#/components/headers/XRateLimitLimit'
@@ -363,17 +415,19 @@ paths:
                 $ref: '#/components/schemas/RegionsResponse'
         '401':
           $ref: '#/components/responses/Error'
+        '402':
+          $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
   /v1/parishes:
     get:
-      tags: [coverage]
-      summary: Louisiana parishes (alias view of /v1/regions)
-      description: Backward-compatible Louisiana coverage view — the same numbers as /v1/regions for LA.
-      operationId: listParishes
+      tags: [filings]
+      summary: Louisiana parishes
+      description: Filing counts for the Louisiana parishes covered, out of the 64 parishes in Louisiana. An alias view of the Louisiana part of GET /v1/regions.
+      operationId: getParishes
       responses:
         '200':
-          description: Louisiana parish coverage.
+          description: Parish coverage.
           headers:
             X-RateLimit-Limit:
               $ref: '#/components/headers/XRateLimitLimit'
@@ -384,52 +438,33 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  parishes_covered:
-                    type: integer
-                  parishes_total_in_louisiana:
-                    type: integer
-                  records_with_parish:
-                    type: integer
-                  records_total:
-                    type: integer
-                  parishes:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        parish:
-                          type: string
-                        filings:
-                          type: integer
-                  scope:
-                    $ref: '#/components/schemas/Scope'
-                  scope_note:
-                    type: string
+                $ref: '#/components/schemas/ParishesResponse'
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
   /v1/categories:
     get:
-      tags: [coverage]
-      summary: Industries + need segments with live counts
+      tags: [filings]
+      summary: Industries and likely need segments with live counts
       description: |
-        Every industry category and likely-need segment with live
-        record counts. Optional `state` narrows to one state; counts
-        always respect the key's scope.
-      operationId: listCategories
+        Every industry slug and likely need segment slug, with live
+        record counts, for one state or for all states in the key's
+        scope. The slugs returned here are the values the category and
+        need search filters accept.
+      operationId: getCategories
       parameters:
         - name: state
           in: query
-          description: Narrow counts to one filing state.
+          description: Count one filing state instead of all states in scope.
           schema:
             type: string
-            enum: [CO, CT, FL, IA, LA, NY, OR, PA]
+            enum: [AK, CO, CT, FL, IA, LA, NY, OR, PA]
       responses:
         '200':
-          description: Category and segment counts.
+          description: Industries and needs with counts.
           headers:
             X-RateLimit-Limit:
               $ref: '#/components/headers/XRateLimitLimit'
@@ -443,264 +478,37 @@ paths:
                 $ref: '#/components/schemas/CategoriesResponse'
         '401':
           $ref: '#/components/responses/Error'
+        '402':
+          $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
-  /webhooks/vermarco:
-    get:
-      tags: [webhooks]
-      summary: Vermarco delivery endpoint liveness
-      description: |
-        Public liveness view of the Vermarco (sellmydata.ai /
-        Vertical Marketplace) delivery callback. The delivery protocol
-        itself is the POST below, authenticated by the platform's
-        Ed25519 signature — not by API key.
-      security: []
-      operationId: vermarcoLiveness
-      responses:
-        '200':
-          description: Endpoint status.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  endpoint:
-                    type: string
-                  status:
-                    type: string
-                  callback_url:
-                    type: string
-                  served_vertical:
-                    type: string
-    post:
-      tags: [webhooks]
-      summary: Vermarco delivery callback
-      description: |
-        The marketplace's signed delivery endpoint. Every POST is
-        Ed25519-signed by the platform (headers X-VM-Key-Id,
-        X-VM-Signature, X-VM-Signature-Alg, X-VM-Timestamp,
-        X-VM-Body-Sha256); unsigned or badly signed requests are
-        rejected with 401.
-
-        Message types (JSON body, field `type`):
-        - `verification_challenge` — answered with `{"nonce": "<same
-          nonce>"}` within the platform's 15 s budget.
-        - `delivery_request` — answered with `{"data": {...}}`: a
-          per-query slice of filings matching the request's `query`,
-          capped under the platform's 10 MB response limit, with a
-          `__sha256` JCS (RFC 8785) integrity attestation inside
-          `data`. No matching data answers 404 / `{"available":
-          false}` and the buyer is not charged.
-        - Any other signed POST is treated as a platform probe and
-          answered `{"ok": true}`.
-      security: []
-      operationId: vermarcoCallback
-      parameters:
-        - name: X-VM-Key-Id
-          in: header
-          required: true
-          description: Platform signing key id (see GET https://vermarco.com/api/signing-key).
-          schema:
-            type: string
-        - name: X-VM-Signature
-          in: header
-          required: true
-          description: Base64url detached Ed25519 signature over "POST\n<callbackUrl>\n<timestamp>\n<body-sha256-hex>".
-          schema:
-            type: string
-        - name: X-VM-Signature-Alg
-          in: header
-          required: true
-          schema:
-            type: string
-            enum: [ed25519]
-        - name: X-VM-Timestamp
-          in: header
-          required: true
-          schema:
-            type: string
-        - name: X-VM-Body-Sha256
-          in: header
-          required: true
-          description: Lowercase hex SHA-256 of the raw request body.
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                type:
-                  type: string
-                  enum: [verification_challenge, delivery_request]
-                nonce:
-                  type: string
-                listingId:
-                  type: string
-                fingerprint:
-                  type: string
-                title:
-                  type: string
-                verticalSlug:
-                  type: string
-                query:
-                  type: object
-                  description: Delivery filters — the same names as the /v1/businesses search parameters (state, city, parish, county, region, q, category, need, type, origin, year, from, to, age_days, limit).
-                issuedAt:
-                  type: string
-      responses:
-        '200':
-          description: 'Challenge answer ({"nonce": ...}), delivery ({"data": {...}}), availability decline ({"available": false}), or probe acknowledgement ({"ok": true}).'
-          content:
-            application/json:
-              schema:
-                type: object
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-  /.well-known/agent.json:
-    get:
-      tags: [system]
-      summary: Agent discovery document
-      description: |
-        Public. The machine-readable front door for AI agents: what
-        Second Desk sells, the API base, the OpenAPI and MCP
-        endpoints, the catalog endpoint, the key plans with prices,
-        and the contact email. The whole buying path — this document,
-        the catalog, key auth, data delivery, the work board — is
-        plain HTTPS plus the X-API-Key header: no browser, no
-        cookies, no JavaScript challenges.
-      security: []
-      operationId: agentCard
-      responses:
-        '200':
-          description: Agent discovery document.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AgentCard'
-  /v1/keys:
-    post:
-      tags: [keys]
-      summary: Get a free-tier API key instantly (self-serve)
-      description: |
-        Send an email address; a free-tier key comes back in the same
-        response. No browser, no human wait. The key is SHOWN ONCE and
-        stored hashed, so it cannot be recovered later — store it when
-        you receive it. One active free key per email. Rate limited to
-        5 attempts per email per hour and 10 attempts per IP per hour.
-        Free tier: 50 requests/day across all endpoints, full catalog
-        access. Every error body below includes a `next_step` field
-        telling the caller exactly what to do.
-      operationId: issueFreeKey
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/KeyRequest'
-      responses:
-        '201':
-          description: Key issued. `api_key` appears only in this response.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/KeyIssued'
-        '400':
-          description: |
-            Bad request. `error` is one of: `invalid_email` (address
-            missing, not a string, or malformed — next step: send a
-            valid email), `missing_field` (no email field — next step:
-            send {"email": "..."}), `unexpected_field` (extra fields —
-            next step: send only the email field), `bad_json` /
-            `bad_body` (body is not a JSON object — next step: send a
-            JSON object).
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '409':
-          description: |
-            `key_already_issued` — this email already has an active
-            free key. It was shown once at issuance and is stored
-            hashed, so it cannot be shown again. Next step: use the
-            original key; if it is lost, email seconddesks@proton.me
-            from that address to revoke it, then re-issue here.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '413':
-          description: |
-            `body_too_large` — request body over 64 KB. Next step: send
-            only the small JSON body this endpoint needs.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '429':
-          description: |
-            `rate_limited` — more than 5 attempts for this email or 10
-            attempts from this IP in the last hour. The body carries
-            `retry_after_seconds` and the `Retry-After` header is set.
-            Next step: wait that long, then retry once.
-          headers:
-            Retry-After:
-              schema: { type: integer }
-              description: Seconds to wait before retrying.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '503':
-          description: |
-            `key_issuance_unavailable` — issuance is not configured on
-            this deployment. Next step: email seconddesks@proton.me
-            for a key.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-  /changelog:
-    get:
-      tags: [discovery]
-      summary: Public release history
-      description: Dated changelog entries for every release (v1 launch, v2, the agent commerce release, and onward). Public, no key required.
-      operationId: getChangelog
-      security: []
-      responses:
-        '200':
-          description: The changelog document.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Changelog'
   /v1/catalog:
     get:
       tags: [catalog]
       summary: Every sellable data family
       description: |
-        One JSON document listing every sellable family with its
-        description, pack count, record count, storefront URL and
-        the endpoint for its packs. Any valid API key may read the
-        catalog (the free key included); the catalog carries names,
-        counts and prices only — no records — so it is not
-        scope-restricted.
-      operationId: catalogIndex
+        The full Second Desk catalog: every data family with its pack
+        count, record count, and a link to its packs endpoint. If the
+        catalog store is not loaded in a deployment, the answer is 503
+        catalog_unavailable.
+      operationId: getCatalog
       responses:
         '200':
-          description: The full catalog index.
+          description: The catalog index.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CatalogIndex'
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
@@ -709,36 +517,45 @@ paths:
   /v1/catalog/{family}:
     get:
       tags: [catalog]
-      summary: One family's packs, with prices
+      summary: One family's packs
       description: |
-        Every sellable pack in one family — title, record count,
-        monthly and one-time USD prices (null when the register
-        lists no price), the free-test-pack flag, and the channel
-        URL where the pack file is sold. Ordered by record count,
-        biggest first; paginate with limit/offset.
-      operationId: catalogFamily
+        One data family's detail and its packs, paged with limit and
+        offset, each pack with its record count and price. An unknown
+        family slug is 404 unknown_family and lists the valid families.
+      operationId: getCatalogFamily
       parameters:
         - name: family
           in: path
           required: true
-          description: Family slug from GET /v1/catalog (e.g. filings, ucc-filings, warn-act).
+          description: The family slug, from GET /v1/catalog.
           schema:
             type: string
+            pattern: '^[a-z0-9][a-z0-9-]*$'
         - name: limit
           in: query
-          description: Page size, 1–100 (default 25).
+          description: Page size, 1 to 100.
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
             default: 25
         - name: offset
           in: query
-          description: Paging offset (default 0).
+          description: Pagination offset.
           schema:
             type: integer
+            minimum: 0
             default: 0
       responses:
         '200':
-          description: The family's packs.
+          description: The family and one page of its packs.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
@@ -746,6 +563,8 @@ paths:
         '400':
           $ref: '#/components/responses/Error'
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
@@ -757,39 +576,51 @@ paths:
     get:
       tags: [board]
       summary: List open roles on the work board
-      description: |
-        Roles posted by employers through this API, newest first.
-        Filter with q (substring over title, company, location and
-        description) and location (substring). Entries show exactly
-        the fields the poster submitted.
+      description: Reading the board is allowed on any key, including a free key.
       operationId: listJobs
       parameters:
         - name: q
           in: query
+          description: Substring match across title, company, location, and description.
           schema:
             type: string
         - name: location
           in: query
+          description: Substring match on the location field.
           schema:
             type: string
         - name: limit
           in: query
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
             default: 25
         - name: offset
           in: query
           schema:
             type: integer
+            minimum: 0
             default: 0
       responses:
         '200':
-          description: Open roles.
+          description: One page of job listings.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/JobList'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
@@ -797,12 +628,10 @@ paths:
       tags: [board]
       summary: Post a role to the work board
       description: |
-        Plain data only — no file uploads. All fields are required
-        strings with length caps (title/company/location 120,
-        description 4000, contact 200); unknown fields, wrong types
-        and empty required fields are rejected with 400. The contact
-        is shown publicly on the board: post only a contact you want
-        candidates to use.
+        All five fields are required plain strings. The listing is owned
+        by the posting key: only the same key can delete it. The board
+        holds at most 10,000 entries of each kind; a full board answers
+        429 board_full.
       operationId: postJob
       requestBody:
         required: true
@@ -812,7 +641,14 @@ paths:
               $ref: '#/components/schemas/JobPost'
       responses:
         '201':
-          description: The created role.
+          description: The created listing, with its id and created_at.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
@@ -821,7 +657,7 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
-        '413':
+        '402':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
@@ -829,10 +665,7 @@ paths:
     delete:
       tags: [board]
       summary: Remove a role you posted
-      description: |
-        Only the API key that posted an entry can delete it. An
-        unknown id and another poster's id answer the same 404, so
-        the board leaks nothing about other posters' entries.
+      description: Only the key that posted the entry can delete it. Any other key, or an unknown id, gets 404 not_found.
       operationId: deleteJob
       parameters:
         - name: id
@@ -842,7 +675,14 @@ paths:
             type: string
       responses:
         '200':
-          description: Deleted.
+          description: Deleted. The body is an object with the deleted id.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
@@ -850,7 +690,10 @@ paths:
                 properties:
                   deleted:
                     type: string
+                required: [deleted]
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
@@ -859,41 +702,56 @@ paths:
   /v1/resumes:
     get:
       tags: [board]
-      summary: Search resumes listed by the candidates themselves
+      summary: Search resumes on the work board
       description: |
-        Every resume here was listed by the candidate, with their
-        explicit consent, for employers to find them — nothing is
-        scraped, and the contact shown is the contact each candidate
-        chose to share. Filter with role and location (case-insensitive
-        substring matches).
+        Resumes are listed by the candidates themselves, with their
+        consent, for employers to find them. Nothing here is scraped;
+        the contact shown is the contact each candidate chose to share.
+        Reading the board is allowed on any key, including a free key.
       operationId: listResumes
       parameters:
         - name: role
           in: query
+          description: Substring match on the role field.
           schema:
             type: string
         - name: location
           in: query
+          description: Substring match on the location field.
           schema:
             type: string
         - name: limit
           in: query
           schema:
             type: integer
+            minimum: 1
+            maximum: 100
             default: 25
         - name: offset
           in: query
           schema:
             type: integer
+            minimum: 0
             default: 0
       responses:
         '200':
-          description: Matching resume listings.
+          description: One page of resume listings, with the consent note.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResumeList'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
@@ -901,12 +759,10 @@ paths:
       tags: [board]
       summary: List your own resume summary
       description: |
-        A candidate lists their OWN resume summary. The body must
-        carry "consent": true (the boolean) confirming the candidate
-        agrees to be listed for employers to find them; anything else
-        is rejected with 400 consent_required. Plain data only — no
-        file uploads. The contact field is shown publicly: share
-        only a contact you want employers to use.
+        A candidate lists their own resume summary. The body must carry
+        consent set to the boolean true, confirming the candidate agrees
+        to be listed; anything else is 400 consent_required. The listing
+        is owned by the posting key: only the same key can delete it.
       operationId: postResume
       requestBody:
         required: true
@@ -916,7 +772,14 @@ paths:
               $ref: '#/components/schemas/ResumePost'
       responses:
         '201':
-          description: The created resume listing.
+          description: The created listing, with its id and created_at.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
@@ -925,7 +788,7 @@ paths:
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
-        '413':
+        '402':
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Error'
@@ -933,9 +796,7 @@ paths:
     delete:
       tags: [board]
       summary: Remove your own resume listing
-      description: |
-        Only the API key that listed an entry can delete it. An
-        unknown id and another poster's id answer the same 404.
+      description: Only the key that posted the entry can delete it. Any other key, or an unknown id, gets 404 not_found.
       operationId: deleteResume
       parameters:
         - name: id
@@ -945,7 +806,14 @@ paths:
             type: string
       responses:
         '200':
-          description: Deleted.
+          description: Deleted. The body is an object with the deleted id.
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/XRateLimitRemaining'
+            X-Plan-Tier:
+              $ref: '#/components/headers/XPlanTier'
           content:
             application/json:
               schema:
@@ -953,11 +821,52 @@ paths:
                 properties:
                   deleted:
                     type: string
+                required: [deleted]
         '401':
+          $ref: '#/components/responses/Error'
+        '402':
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
         '429':
+          $ref: '#/components/responses/Error'
+  /webhooks/vermarco:
+    get:
+      tags: [public]
+      summary: Vermarco delivery endpoint status
+      description: Public status of the Vermarco marketplace delivery callback, including the verticals it serves.
+      operationId: getVermarcoStatus
+      security: []
+      responses:
+        '200':
+          description: Endpoint status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VermarcoStatus'
+    post:
+      tags: [public]
+      summary: Vermarco marketplace delivery callback
+      description: |
+        Delivery callback for the Vermarco marketplace, Ed25519 signed,
+        no API key. In the current Workers deployment the Vermarco packs
+        store and signing registry are not present, so no signature can
+        verify and POST deliveries answer 401
+        signature_verification_failed.
+      operationId: postVermarcoDelivery
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
 components:
   securitySchemes:
@@ -966,33 +875,16 @@ components:
       in: header
       name: X-API-Key
       description: |
-        API key issued for this API. Tiers (Ladder B, decided
-        2026-11-29): Free (50 requests/day, all-data scope),
-        City Heavy $129/mo (5,000 requests/month included, one city
-        bound to the key, overage $0.025 per request), Full State
-        Heavy $349/mo (20,000 requests/month included, one state bound
-        to the key, overage $0.020 per request), National Pro $899/mo
-        (60,000 requests/month included, all states, overage $0.012
-        per request), Enterprise from $12,000/yr (sales led, custom
-        volume, multi key, invoice billing). Annual billing costs 10
-        months. First year price lock subscribers keep their founding
-        $29/$59 rate for life while their plan stays active; Ladder B
-        applies to new buyers and new keys only.
+        Your API key. Get a free one (50 requests per day, all data) from
+        POST /v1/keys. Keys can be bound to a scope: all data, one state,
+        or one city, depending on the plan.
   headers:
     XRateLimitLimit:
-      description: The key's request limit for its quota period (per day on the free tier, per month on paid tiers).
+      description: The key's daily request limit.
       schema:
         type: integer
     XRateLimitRemaining:
-      description: Requests remaining in the current quota period (UTC) for this key.
-      schema:
-        type: integer
-    XRateLimitMonthlyLimit:
-      description: The key's included requests per calendar month (paid tiers).
-      schema:
-        type: integer
-    XRateLimitMonthlyRemaining:
-      description: Requests remaining this calendar month (UTC) for this key (paid tiers).
+      description: Requests remaining today (UTC) for this key.
       schema:
         type: integer
     XPlanTier:
@@ -1001,32 +893,71 @@ components:
         type: string
   responses:
     Error:
-      description: JSON error body.
+      description: JSON error body. The error field is the machine readable code; detail explains it in plain language, and some errors carry next_step or field.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ApiError'
   schemas:
-    Error:
+    ApiError:
       type: object
       properties:
         error:
           type: string
-          description: Machine-readable error code (e.g. invalid_or_missing_api_key, daily_quota_exceeded, not_found, bad_category, signature_verification_failed).
+          description: |
+            Machine readable error code. Codes this API returns include
+            invalid_or_missing_api_key (401), api_key_revoked (401),
+            plan_past_due (402), daily_quota_exceeded (429), not_found
+            (404), ambiguous_charter (400), bad_pagination (400),
+            bad_year (400), bad_date (400), bad_category (400), bad_need
+            (400), bad_age_days (400), unknown_family (404),
+            catalog_unavailable (503), unknown_route (404),
+            bad_body (400), bad_json (400), body_too_large (413),
+            missing_field (400), unexpected_field (400),
+            invalid_field_type (400), empty_field (400),
+            field_too_long (400), consent_required (400),
+            board_full (429), invalid_email (400),
+            key_already_issued (409), rate_limited (429),
+            signature_verification_failed (401), internal_error (500).
         detail:
           type: string
+          description: What went wrong, in plain language.
+        next_step:
+          type: string
+          description: Exactly what the caller should do next, when one applies.
+        field:
+          type: string
+          description: The offending field, when one applies.
+        max:
+          type: integer
+          description: On field_too_long, the maximum length for the field.
         tier:
           type: string
+          description: On daily_quota_exceeded, the key's tier.
         daily_limit:
           type: integer
+          description: On daily_quota_exceeded, the key's daily limit.
+        retry_after_seconds:
+          type: integer
+          description: On a rate limited key request, seconds to wait before retrying.
         valid_categories:
           type: array
           items:
             type: string
+          description: On bad_category, the industry slugs the category filter accepts.
         valid_needs:
           type: array
           items:
             type: string
+          description: On bad_need, the need slugs the need filter accepts.
+        valid_families:
+          type: array
+          items:
+            type: string
+          description: On unknown_family, the catalog family slugs that exist.
+        path:
+          type: string
+          description: On unknown_route, the path that was asked for.
       required: [error]
     Scope:
       type: object
@@ -1040,6 +971,27 @@ components:
         city:
           type: string
       required: [type]
+    IndexDocument:
+      type: object
+      properties:
+        name:
+          type: string
+          example: New Business Filings API
+        version:
+          type: string
+          example: '0.4'
+        description:
+          type: string
+        docs:
+          type: string
+        openapi:
+          type: string
+          example: /openapi.yaml
+        endpoints:
+          type: object
+          additionalProperties:
+            type: string
+          description: Map of route to one line description.
     Health:
       type: object
       properties:
@@ -1048,9 +1000,10 @@ components:
           example: ok
         dataset:
           type: string
+          example: 'US New Business Filings (9 states: AK, CO, CT, FL, IA, LA, NY, OR, PA)'
         records:
           type: integer
-          example: 5724302
+          example: 5827957
         states:
           type: array
           items:
@@ -1061,10 +1014,13 @@ components:
             type: integer
         data_generated_at:
           type: string
+          nullable: true
+          example: '2026-11-26'
         filing_date_range:
           type: array
           items:
             type: string
+            nullable: true
           minItems: 2
           maxItems: 2
         classifier:
@@ -1072,16 +1028,140 @@ components:
         server_time:
           type: string
           format: date-time
+    Plan:
+      type: object
+      description: One entry of the plans list in the agent discovery document. Fields vary by plan; only the ones that apply are present.
+      properties:
+        name:
+          type: string
+        price_usd_monthly:
+          type: number
+        price_usd_annual:
+          type: number
+        price:
+          type: string
+          description: Free text price, on the plans that are not a simple monthly number (Enterprise, Overage).
+        daily_requests:
+          type: integer
+        monthly_requests:
+          type: integer
+        overage_usd_per_request:
+          type: number
+        scope:
+          type: string
+        price_lock:
+          type: string
+    AgentCard:
+      type: object
+      description: The agent discovery document served at /.well-known/agent.json and /agent.json.
+      properties:
+        name:
+          type: string
+          example: Second Desk
+        legal_name:
+          type: string
+          example: THE RAVEN AFFILIATES LLC
+        description:
+          type: string
+        site:
+          type: string
+        api_base:
+          type: string
+        openapi:
+          type: string
+        catalog_endpoint:
+          type: string
+        contact_email:
+          type: string
+        auth:
+          type: object
+          properties:
+            type:
+              type: string
+              example: api_key
+            header:
+              type: string
+              example: X-API-Key
+            how_to_get_a_key:
+              type: string
+            free_key_endpoint:
+              type: string
+              example: POST /v1/keys
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plan'
+        pricing_policy:
+          type: string
+        changelog:
+          type: string
+        endpoints:
+          type: object
+          additionalProperties:
+            type: string
+    KeyRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: The key is bound to this email. One active free key per email.
+    KeyIssued:
+      type: object
+      properties:
+        api_key:
+          type: string
+          description: The new key. Shown once, in this response only; it is stored hashed and cannot be recovered later.
+        tier:
+          type: string
+          example: free
+        daily_limit:
+          type: integer
+          example: 50
+        scope:
+          $ref: '#/components/schemas/Scope'
+        shown_once:
+          type: boolean
+          example: true
+        next_step:
+          type: string
+      required: [api_key, tier, daily_limit, scope, shown_once, next_step]
+    Changelog:
+      type: object
+      properties:
+        service:
+          type: string
+        changelog:
+          type: array
+          items:
+            type: object
+            properties:
+              version:
+                type: string
+              date:
+                type: string
+                format: date
+              title:
+                type: string
+              changes:
+                type: array
+                items:
+                  type: string
+        note:
+          type: string
     FilingRecord:
       type: object
-      description: One business filing, reproduced from the public filing as published, with derived fields documented in the API README.
+      description: One business filing, reproduced from the public filing as published, with derived fields (category, needs, region, parish) added by Second Desk.
       properties:
         id:
           type: string
           description: Same value as charter_number.
         charter_number:
           type: string
-          description: The state's charter number — the stable ID.
+          description: The state's charter number, the stable ID for the record.
         name:
           type: string
         name_raw:
@@ -1089,7 +1169,6 @@ components:
           description: Name exactly as filed.
         entity_type:
           type: string
-          description: Heuristic from the charter suffix (see data/SOURCES.md in the repo).
         origin:
           type: string
           enum: [domestic, foreign]
@@ -1107,21 +1186,21 @@ components:
         state:
           type: string
           nullable: true
-          description: Mailing-address state as filed — for foreign entities this is often out-of-state. Use filing_state for the state whose filings the record belongs to.
+          description: Mailing address state as filed. For foreign entities this is often out of state. Use filing_state for the state whose filings the record belongs to.
         zip:
           type: string
           nullable: true
         filing_state:
           type: string
-          description: The state whose filings this record belongs to — what state= filtering, scope, and /v1/regions use.
+          description: The state whose filings this record belongs to. This is what state filtering, key scope, and /v1/regions use.
         parish:
           type: string
           nullable: true
-          description: Louisiana only; derived from city, null when it cannot be assigned honestly.
+          description: Louisiana only, derived from city; null when it cannot be assigned honestly.
         county:
           type: string
           nullable: true
-          description: Non-LA states, when the source provides it.
+          description: States other than Louisiana, when the source provides it.
         region:
           type: string
           nullable: true
@@ -1135,7 +1214,7 @@ components:
           type: array
           items:
             type: string
-          description: Likely-need segment slugs the record belongs to.
+          description: Likely need segment slugs the record belongs to.
         registered_agent:
           type: string
           nullable: true
@@ -1145,19 +1224,19 @@ components:
             type: string
         agent_is_commercial:
           type: boolean
-          description: True when the registered agent's name matches a known commercial formation/registered-agent mill — name-matched only; the record itself is never altered or dropped.
+          description: True when the registered agent's name matches a known commercial formation or registered agent service, name matched only. The record itself is never altered or dropped over it.
         email_as_filed:
           type: string
           nullable: true
-          description: Connecticut only — the business email the filer itself published in the state registry; a public record, not marketing consent.
+          description: Connecticut only. The business email the filer itself published in the state registry; a public record, not marketing consent.
         naics_code:
           type: string
           nullable: true
-          description: Connecticut only — the NAICS code the filer reported to the registry.
+          description: Connecticut only. The NAICS code the filer reported to the registry.
         naics_title:
           type: string
           nullable: true
-          description: Connecticut only — the NAICS title the filer reported to the registry.
+          description: Connecticut only. The NAICS title the filer reported to the registry.
         source_file:
           type: string
           nullable: true
@@ -1169,7 +1248,7 @@ components:
       properties:
         count:
           type: integer
-          description: Total records matching the filters (all pages).
+          description: Total records matching the filters, across all pages. Zero is a normal answer, not an error.
         limit:
           type: integer
         offset:
@@ -1186,7 +1265,8 @@ components:
         age_reference_date:
           type: string
           format: date
-          description: Present on age_days queries — the dataset date the age window is anchored to.
+          nullable: true
+          description: Present on age_days queries, the dataset date the age window is anchored to.
       required: [count, limit, offset, results, scope]
     RegionsResponse:
       type: object
@@ -1214,18 +1294,49 @@ components:
                       type: string
                     filings:
                       type: integer
+                  required: [region, filings]
+            required: [region_type, regions_covered, records_with_region, records_total, regions]
         records_total:
           type: integer
         scope:
           $ref: '#/components/schemas/Scope'
         scope_note:
           type: string
+      required: [states, records_total, scope]
+    ParishesResponse:
+      type: object
+      properties:
+        parishes_covered:
+          type: integer
+        parishes_total_in_louisiana:
+          type: integer
+          example: 64
+        records_with_parish:
+          type: integer
+        records_total:
+          type: integer
+        parishes:
+          type: array
+          items:
+            type: object
+            properties:
+              parish:
+                type: string
+              filings:
+                type: integer
+            required: [parish, filings]
+        scope:
+          $ref: '#/components/schemas/Scope'
+        scope_note:
+          type: string
+          description: Present when the key's scope excludes Louisiana.
+      required: [parishes_covered, parishes_total_in_louisiana, records_with_parish, records_total, parishes, scope]
     CategoriesResponse:
       type: object
       properties:
         state:
           type: string
-          description: The requested state, or "all".
+          description: The requested state, or all.
         total_records:
           type: integer
         industries:
@@ -1239,6 +1350,7 @@ components:
                 type: string
               records:
                 type: integer
+            required: [slug, label, records]
         needs:
           type: array
           items:
@@ -1252,124 +1364,14 @@ components:
                 type: string
               records:
                 type: integer
+            required: [slug, label, description, records]
         scope:
           $ref: '#/components/schemas/Scope'
         note:
           type: string
         scope_note:
           type: string
-    AgentCard:
-      type: object
-      description: The /.well-known/agent.json discovery document.
-      properties:
-        name:
-          type: string
-        legal_name:
-          type: string
-        description:
-          type: string
-        site:
-          type: string
-        api_base:
-          type: string
-        openapi:
-          type: string
-        mcp_endpoint:
-          type: string
-        catalog_endpoint:
-          type: string
-        contact_email:
-          type: string
-        auth:
-          type: object
-          properties:
-            type:
-              type: string
-            header:
-              type: string
-            how_to_get_a_key:
-              type: string
-            free_key_endpoint:
-              type: string
-        plans:
-          type: array
-          items:
-            type: object
-        changelog:
-          type: string
-        pricing_policy:
-          type: string
-        endpoints:
-          type: object
-    KeyRequest:
-      type: object
-      required: [email]
-      additionalProperties: false
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 254
-          description: The key is bound to this email (one active free key per email).
-    KeyIssued:
-      type: object
-      properties:
-        api_key:
-          type: string
-          description: The new key. Shown once, in this response only; stored hashed.
-        tier:
-          type: string
-          example: free
-        daily_limit:
-          type: integer
-          example: 50
-        scope:
-          type: object
-        shown_once:
-          type: boolean
-        next_step:
-          type: string
-    ApiError:
-      type: object
-      properties:
-        error:
-          type: string
-          description: Machine-readable error code.
-        detail:
-          type: string
-          description: What went wrong, in plain language.
-        next_step:
-          type: string
-          description: Exactly what the caller should do next.
-        field:
-          type: string
-          description: The offending field, when one applies.
-        retry_after_seconds:
-          type: integer
-          description: On 429, seconds to wait before retrying.
-    Changelog:
-      type: object
-      properties:
-        service:
-          type: string
-        changelog:
-          type: array
-          items:
-            type: object
-            properties:
-              version:
-                type: string
-              date:
-                type: string
-                format: date
-              title:
-                type: string
-              changes:
-                type: array
-                items:
-                  type: string
-        note:
-          type: string
+      required: [state, total_records, industries, needs, scope, note]
     CatalogFamilySummary:
       type: object
       properties:
@@ -1387,11 +1389,14 @@ components:
           type: string
         packs_endpoint:
           type: string
+          example: /v1/catalog/filings
+      required: [slug, name, description, packs, records, site_url, packs_endpoint]
     CatalogIndex:
       type: object
       properties:
         business:
           type: string
+          example: Second Desk
         site:
           type: string
         api_base:
@@ -1407,18 +1412,20 @@ components:
               type: integer
             records:
               type: integer
+          required: [families, packs, records]
         families:
           type: array
           items:
             $ref: '#/components/schemas/CatalogFamilySummary'
         how_to_buy:
           type: string
+      required: [business, site, api_base, generated_at, totals, families, how_to_buy]
     CatalogPack:
       type: object
       properties:
         id:
           type: string
-          description: Stable pack id (sd-…); stable across catalog rebuilds while the pack title is unchanged.
+          description: Stable pack id, stable across catalog rebuilds while the pack title is unchanged.
         title:
           type: string
         records:
@@ -1443,12 +1450,42 @@ components:
         buy_url:
           type: string
           nullable: true
+      required: [id, title, records, price_monthly_usd, price_onetime_usd, free, state, kind, window, buy_url]
+    CatalogFamilyDetail:
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        blurb:
+          type: string
+          nullable: true
+        packs:
+          type: integer
+        records:
+          type: integer
+        site_url:
+          type: string
+          nullable: true
+        fields:
+          type: array
+          items:
+            type: string
+        honesty:
+          type: string
+          nullable: true
+        status:
+          type: string
+          nullable: true
     CatalogFamilyPage:
       type: object
       properties:
         family:
-          type: object
-          description: The family's full detail (slug, name, description, blurb, packs, records, site_url, fields, honesty, status).
+          $ref: '#/components/schemas/CatalogFamilyDetail'
         count:
           type: integer
         limit:
@@ -1459,9 +1496,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CatalogPack'
+      required: [family, count, limit, offset, packs]
     JobPost:
       type: object
-      description: All fields required; plain strings only, no file uploads.
+      description: All fields required, plain strings only, no extra fields.
+      additionalProperties: false
       properties:
         title:
           type: string
@@ -1478,7 +1517,7 @@ components:
         contact:
           type: string
           maxLength: 200
-          description: Shown publicly on the board; use a contact you want candidates to use.
+          description: Shown publicly on the board. Use a contact you want candidates to use.
       required: [title, company, location, description, contact]
     Job:
       type: object
@@ -1487,6 +1526,7 @@ components:
           type: string
         created_at:
           type: string
+          format: date-time
         title:
           type: string
         company:
@@ -1511,9 +1551,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Job'
+      required: [count, limit, offset, jobs]
     ResumePost:
       type: object
       description: A candidate lists their own resume summary. consent must be the boolean true.
+      additionalProperties: false
       properties:
         name:
           type: string
@@ -1530,10 +1572,10 @@ components:
         contact:
           type: string
           maxLength: 200
-          description: Shown publicly on the board; share only a contact you want employers to use.
+          description: Shown publicly on the board. Share only a contact you want employers to use.
         consent:
           type: boolean
-          description: Must be true — the candidate confirms they agree to be listed for employers to find them. Missing, false, or a non-boolean value is rejected with 400 consent_required.
+          description: Must be true. The candidate confirms they agree to be listed for employers to find them. Missing, false, or a non boolean value is rejected with 400 consent_required.
       required: [name, role, location, experience, contact, consent]
     Resume:
       type: object
@@ -1542,6 +1584,7 @@ components:
           type: string
         created_at:
           type: string
+          format: date-time
         name:
           type: string
         role:
@@ -1568,3 +1611,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Resume'
+      required: [count, limit, offset, note, resumes]
+    VermarcoStatus:
+      type: object
+      properties:
+        endpoint:
+          type: string
+          example: vermarco-delivery
+        status:
+          type: string
+          example: ok
+        callback_url:
+          type: string
+        served_vertical:
+          type: string
+        served_verticals:
+          type: array
+          items:
+            type: string
+        packs_store:
+          type: string
+          example: absent
+        listings_registered:
+          type: integer
+      required: [endpoint, status, callback_url, served_vertical, served_verticals, packs_store, listings_registered]
